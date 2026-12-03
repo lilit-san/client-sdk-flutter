@@ -22,6 +22,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
 import 'package:livekit_client/src/core/transport.dart' show Transport;
 import 'package:livekit_client/src/exceptions.dart' show NegotiationError;
+import 'package:livekit_client/src/internal/types.dart' show RTCOfferOptions;
 import 'package:livekit_client/src/options.dart' show ConnectOptions;
 import '../mock/peerconnection_mock.dart';
 
@@ -57,6 +58,58 @@ class _SlowRemoteDescriptionPeerConnection extends MockPeerConnection {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     return super.getRemoteDescription();
   }
+}
+
+/// Tracks the signaling state the way a real peer connection does, including rollback, and can
+/// reject the previous answer the way iOS does once the pending offer has an extra m-line.
+class _StaleAnswerPeerConnection extends MockPeerConnection {
+  rtc.RTCSignalingState state = rtc.RTCSignalingState.RTCSignalingStateStable;
+  rtc.RTCSessionDescription? local;
+  rtc.RTCSessionDescription? stableLocal;
+  rtc.RTCSessionDescription? remote;
+  bool rejectReappliedAnswer = false;
+  bool rejectRollback = false;
+  int rollbacks = 0;
+  int iceRestarts = 0;
+
+  @override
+  rtc.RTCSignalingState? get signalingState => state;
+
+  @override
+  Future<rtc.RTCSignalingState?> getSignalingState() async => state;
+
+  @override
+  Future<rtc.RTCSessionDescription?> getLocalDescription() async => local;
+
+  @override
+  Future<rtc.RTCSessionDescription?> getRemoteDescription() async => remote;
+
+  @override
+  Future<void> setLocalDescription(rtc.RTCSessionDescription description) async {
+    if (description.type == 'rollback') {
+      if (rejectRollback) throw Exception('rollback is not supported');
+      if (state != rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer) throw Exception('nothing to roll back');
+      rollbacks++;
+      local = stableLocal;
+      state = rtc.RTCSignalingState.RTCSignalingStateStable;
+      return;
+    }
+    local = description;
+    state = rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer;
+  }
+
+  @override
+  Future<void> setRemoteDescription(rtc.RTCSessionDescription description) async {
+    if (rejectReappliedAnswer && identical(description, remote)) {
+      throw Exception("The order of m-lines in answer doesn't match order in offer. Rejecting answer.");
+    }
+    remote = description;
+    stableLocal = local;
+    state = rtc.RTCSignalingState.RTCSignalingStateStable;
+  }
+
+  @override
+  Future<void> restartIce() async => iceRestarts++;
 }
 
 void main() {
@@ -227,6 +280,67 @@ void main() {
 
       final remote = await pc.getRemoteDescription();
       expect(remote?.sdp, 'v=0\r\nremote-offer');
+    });
+  });
+
+  group('Transport ICE restart with a pending offer', () {
+    Future<(Transport, _StaleAnswerPeerConnection, List<rtc.RTCSessionDescription>)> makeTransport() async {
+      final pc = _StaleAnswerPeerConnection();
+      final transport = await Transport.create(
+        (Map<String, dynamic> configuration, [Map<String, dynamic>? constraints]) async => pc,
+        connectOptions: const ConnectOptions(),
+      );
+      addTearDown(transport.dispose);
+      final offers = <rtc.RTCSessionDescription>[];
+      transport.onOffer = offers.add;
+
+      // The data channel offer is answered, then the mic publish offer goes out and the network
+      // drops before its answer arrives.
+      await transport.createAndSendOffer();
+      await transport.setRemoteDescription(rtc.RTCSessionDescription('v=0\r\ndata-only', 'answer'));
+      await transport.createAndSendOffer();
+      expect(pc.state, rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer);
+      return (transport, pc, offers);
+    }
+
+    test('re-applies the last answer when it still fits the pending offer', () async {
+      final (transport, pc, offers) = await makeTransport();
+
+      await transport.createAndSendOffer(const RTCOfferOptions(iceRestart: true));
+
+      expect(pc.rollbacks, 0);
+      expect(pc.iceRestarts, 1);
+      expect(offers, hasLength(3));
+      expect(pc.state, rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer);
+    });
+
+    test('rolls back the pending offer when the last answer no longer fits it', () async {
+      final (transport, pc, offers) = await makeTransport();
+      pc.rejectReappliedAnswer = true;
+
+      await transport.createAndSendOffer(const RTCOfferOptions(iceRestart: true));
+
+      expect(pc.rollbacks, 1);
+      expect(pc.iceRestarts, 1);
+      expect(offers, hasLength(3), reason: 'the ICE restart offer was not sent');
+      expect(pc.state, rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer);
+
+      // The restart offer is answered and the transport is back to stable.
+      await transport.setRemoteDescription(rtc.RTCSessionDescription('v=0\r\nrestart', 'answer'));
+      expect(pc.state, rtc.RTCSignalingState.RTCSignalingStateStable);
+      expect(transport.restartingIce, isFalse);
+    });
+
+    test('still throws when the answer is rejected and rollback fails', () async {
+      final (transport, pc, offers) = await makeTransport();
+      pc.rejectReappliedAnswer = true;
+      pc.rejectRollback = true;
+
+      await expectLater(
+        transport.createAndSendOffer(const RTCOfferOptions(iceRestart: true)),
+        throwsA(isA<Exception>()),
+      );
+      expect(offers, hasLength(2));
     });
   });
 }

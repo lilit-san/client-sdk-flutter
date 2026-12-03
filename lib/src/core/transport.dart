@@ -393,7 +393,23 @@ class Transport extends Disposable {
         renegotiate = true;
         return;
       }
-      await pc.setRemoteDescription(currentSD);
+      try {
+        await pc.setRemoteDescription(currentSD);
+      } catch (error, stackTrace) {
+        // The last answer no longer fits the pending offer when the connection dropped after an
+        // offer that added a transceiver (a track being published) went out: that answer has
+        // fewer m-lines and the platform rejects it, so every later restart would fail the same
+        // way until the publish times out. Roll the pending offer back instead; the transceivers
+        // stay, so the restart offer carries them and the publish completes over the new path.
+        logger.warning('[$objectId] re-applying the last answer failed, rolling back the offer: $error');
+        try {
+          await pc.setLocalDescription(rtc.RTCSessionDescription('', 'rollback'));
+        } catch (rollbackError) {
+          // Report the rejected answer, as before this fallback existed.
+          logger.warning('[$objectId] rolling back the pending offer failed: $rollbackError');
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+      }
     }
 
     if (restartingIce && !lkPlatformIs(PlatformType.web)) {
