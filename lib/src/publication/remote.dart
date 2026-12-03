@@ -86,6 +86,17 @@ class RemoteTrackPublication<T extends RemoteTrack> extends TrackPublication<T> 
   bool _subscriptionAllowed = true;
   bool get subscriptionAllowed => _subscriptionAllowed;
 
+  // The subscription the user asked for via [subscribe] / [unsubscribe];
+  // null means no explicit request, so the room's autoSubscribe applies.
+  bool? _desiredSubscription;
+
+  /// Whether this publication should be subscribed, as opposed to whether its
+  /// track has arrived ([subscribed]). Sync state after a reconnect must use
+  /// this: a track announced during the reconnect has no media yet, and
+  /// reporting it as unsubscribed makes the server drop it.
+  @internal
+  bool isDesired({required bool autoSubscribe}) => _desiredSubscription ?? autoSubscribe;
+
   @override
   bool get subscribed {
     // always return false when subscription is not allowed
@@ -349,6 +360,7 @@ class RemoteTrackPublication<T extends RemoteTrack> extends TrackPublication<T> 
       logger.fine('ignoring subscribe() request...');
       return;
     }
+    _desiredSubscription = true;
     _sendUpdateSubscription(subscribed: true);
   }
 
@@ -357,6 +369,7 @@ class RemoteTrackPublication<T extends RemoteTrack> extends TrackPublication<T> 
       logger.fine('ignoring unsubscribe() request...');
       return;
     }
+    _desiredSubscription = false;
     _sendUpdateSubscription(subscribed: false);
     if (track != null) {
       // Ideally, we should wait for WebRTC's onRemoveTrack event

@@ -1073,7 +1073,10 @@ class Room extends DisposableChangeNotifier with EventsEmittable<RoomEvent> {
 
     for (var participant in _remoteParticipants.toList()) {
       for (var track in participant.trackPublications.values.toList()) {
-        if (track.subscribed != autoSubscribe) {
+        // Use the wanted subscription, not whether media has arrived: a track
+        // published during the reconnect has no track yet and would otherwise
+        // be sent as "unsubscribe", and the server would remove it.
+        if (track.isDesired(autoSubscribe: autoSubscribe) != autoSubscribe) {
           trackSids.add(track.sid);
         }
         if (!track.enabled) {
