@@ -44,6 +44,10 @@ class ResolvedAudioSessionPolicy {
           AppleAudioCategoryOption.allowBluetooth,
           AppleAudioCategoryOption.allowBluetoothA2DP,
           AppleAudioCategoryOption.allowAirPlay,
+          // No defaultToSpeaker, even when native swaps the mode for `default`
+          // (software voice processing): it would make the speaker the default
+          // route and the CallKit speaker button's override(.none) a no-op.
+          // The speaker comes from appleForceSpeakerOutput instead.
         },
         // Always voiceChat: the speaker is routed by overrideOutputAudioPort
         // (see appleForceSpeakerOutput), never by the mode. videoChat makes the
