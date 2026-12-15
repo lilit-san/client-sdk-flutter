@@ -78,7 +78,7 @@ void main() {
     };
 
     final previousHandlers = ws.handlers;
-    engine.fullReconnectOnNext = true;
+    engine.setFullReconnectOnNext(true);
     ws.onDispose();
     for (var i = 0; i < 200 && identical(ws.handlers, previousHandlers); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
