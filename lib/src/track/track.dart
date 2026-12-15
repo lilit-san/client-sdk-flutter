@@ -232,6 +232,9 @@ abstract class Track extends DisposableChangeNotifier with EventsEmittable<Track
     });
   }
 
+  @visibleForTesting
+  bool get isMonitoring => _monitorTimer != null;
+
   @internal
   void stopMonitor() {
     _monitorTimer?.cancel();

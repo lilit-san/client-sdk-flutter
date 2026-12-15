@@ -423,6 +423,15 @@ abstract class LocalTrack extends Track {
   @internal
   @mustCallSuper
   Future<bool> onPublish() async {
+    // Every publish gets a new sender. A track republished after a full reconnect is still active,
+    // so start() returned early and did not restart the stats monitor, which a failed getStats on
+    // the closed connection may have stopped. Its last stats sample also belongs to the old sender.
+    if (isActive) {
+      stopMonitor();
+      resetSenderStats();
+      startMonitor();
+    }
+
     if (_published) {
       // already published
       return false;
@@ -432,6 +441,11 @@ abstract class LocalTrack extends Track {
     _published = true;
     return true;
   }
+
+  /// Forgets the last sender stats sample, so the next bitrate is not computed against a sender
+  /// that has been replaced.
+  @protected
+  void resetSenderStats() {}
 
   @internal
   @mustCallSuper

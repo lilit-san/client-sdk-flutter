@@ -68,6 +68,13 @@ class LocalVideoTrack extends LocalTrack with VideoTrack {
   Map<String, VideoSenderStats>? prevStats;
   final Map<String, num> _bitrateFoLayers = {};
 
+  @override
+  void resetSenderStats() {
+    prevStats = null;
+    _bitrateFoLayers.clear();
+    _currentBitrate = 0;
+  }
+
   Map<String, SimulcastTrackInfo> simulcastCodecs = {};
   Map<(String, int), rtc.RTCRtpEncoding> encodingBackups = {};
 

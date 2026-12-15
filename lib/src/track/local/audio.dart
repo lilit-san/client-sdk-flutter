@@ -108,6 +108,12 @@ class LocalAudioTrack extends LocalTrack with AudioTrack, LocalAudioManagementMi
   AudioSenderStats? prevStats;
 
   @override
+  void resetSenderStats() {
+    prevStats = null;
+    _currentBitrate = 0;
+  }
+
+  @override
   Future<void> startCapture() async {
     await super.startCapture();
     if (lkPlatformSupportsExplicitAudioRecordingStart()) {
