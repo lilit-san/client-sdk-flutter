@@ -17,6 +17,8 @@ description: Flutter Client SDK for LiveKit. Build real-time video and audio
   into your apps. Supports iOS, Android, and Web.
 version: 2.15.0
 homepage: https://github.com/livekit/client-sdk-flutter
+# This fork is consumed as a git dependency only, never published to pub.dev.
+publish_to: none
 
 # Test fixture keys for certificate pinning tests, not real secrets.
 false_secrets:
